@@ -62,7 +62,7 @@ Todo lo específico de una peluquería vive **solo** en dos archivos:
 
 ## Modelo de datos
 
-Migraciones en `supabase/migrations/`, en este orden: `seguridad_base` → `esquema` → `rls`.
+Migraciones en `supabase/migrations/`, en este orden: `seguridad_base` → `esquema` → `rls` → `disponibilidad` → `reservas_publicas`.
 
 | Tabla | Contenido |
 |---|---|
@@ -83,11 +83,32 @@ Migraciones en `supabase/migrations/`, en este orden: `seguridad_base` → `esqu
   - `tipo_bloqueo`: `bloqueo`, `feriado`, `vacaciones`.
 - Los días de la semana siguen ISO: 1 = lunes … 7 = domingo.
 - La regla de cancelar hasta 3 horas antes es del producto: va en el código, no en `configuracion`.
-- El esquema `privado` guarda funciones auxiliares (`es_admin()`, triggers). La API REST no lo publica.
+- El esquema `privado` guarda funciones auxiliares (`es_admin()`, triggers) y toda la lógica de disponibilidad y reservas. La API REST no lo publica.
+
+**API pública (RPC, Sprint 2).** Las usa la página pública:
+
+| Función | Devuelve |
+|---|---|
+| `obtener_catalogo()` | servicios y peluqueros activos, `hoy` (según la base) y `dias_a_futuro` |
+| `obtener_disponibilidad(fecha, servicio_ids, peluquero_id?)` | cada horario (`inicio`, `hora` local) con los `peluquero_ids` libres durante todo el bloque |
+| `obtener_dias_disponibles(desde, hasta, servicio_ids, peluquero_id?)` | las fechas con al menos un horario (rango máximo de 62 días) |
+| `crear_reserva(nombre, telefono, servicio_ids, inicio, peluquero_id?, sitio_web?)` | un resumen y el `token`. `sitio_web` es el honeypot |
+| `obtener_reserva_por_token(token)` | el resumen, `puede_cancelar` y `cancelable_hasta` |
+| `cancelar_reserva(token)` | el resumen de la reserva cancelada |
+
+- Sin `peluquero_id` = "Cualquiera disponible".
+- Cada RPC pública es un envoltorio de una función de `privado` que recibe "ahora" como parámetro. Así los tests usan fechas fijas. Por eso las de `privado` no se exponen: con un "ahora" falso se saltearían la anticipación mínima y el plazo de 3 horas.
+- Los errores llegan con HTTP 400, un mensaje en castellano listo para mostrar y un código estable en `hint`: `servicios_invalidos`, `servicio_no_disponible`, `peluquero_no_disponible`, `rango_invalido`, `rechazada` (honeypot), `nombre_invalido`, `telefono_invalido`, `horario_invalido`, `limite_por_telefono`, `horario_ocupado`, `token_invalido`, `ya_cancelada`, `no_cancelable` y `fuera_de_plazo`.
+- `crear_reserva` acepta el teléfono escrito de las formas habituales (`0981 123 456`, `+595 981…`) y lo normaliza a `+5959XXXXXXXX`. Procesa las reservas de a una con un lock de transacción, para que dos simultáneas no se pisen.
 
 **Regla para toda migración nueva.** Los permisos por defecto de `public` están cerrados: nada queda expuesto sin querer.
 - Cada tabla nueva necesita RLS y GRANT explícito a `authenticated`.
-- Cada función RPC pública necesita `grant execute … to anon` explícito, **y además** sumarse a la lista blanca del test `supabase/tests/database/01_seguridad.test.sql`. El test falla si `anon` puede ejecutar algo que no está en esa lista.
+- Cada función RPC pública debe cumplir tres cosas:
+  - ser `SECURITY DEFINER` con `set search_path = ''`;
+  - tener `grant execute … to anon, authenticated` explícito (`authenticated` para que la página pública funcione aunque el dueño tenga la sesión del panel abierta en el mismo navegador);
+  - estar en la lista blanca del test `supabase/tests/database/01_seguridad.test.sql`.
+
+  El test falla si `anon` puede ejecutar algo que no está en esa lista, o si una RPC pública no es `SECURITY DEFINER` con `search_path` fijo.
 
 ## Dirección de diseño
 
@@ -145,7 +166,7 @@ sistema-reservas/
 │   ├── lib/            # Cliente Supabase, formato de Gs./fechas/teléfono, utilidades
 │   └── admin/          # Lógica del panel
 ├── assets/marca/       # Logo y favicon de la peluquería (referenciados desde config.js)
-├── herramientas/       # USO INTERNO, no se publica: guía de estilos (guia-estilos.html + .js)
+├── herramientas/       # USO INTERNO, no se publica: guía de estilos (guia-estilos.html + .js) y prueba de concurrencia (prueba-concurrencia.mjs)
 ├── supabase/           # config.jsonc, migrations/, seed.sql, tests/database/ (pgTAP), functions/ (Sprint 5)
 ├── CLAUDE.md
 └── README.md
@@ -189,18 +210,41 @@ La guía detallada de cada sprint está en `SPRINTS.md`.
 
 **Sprint 0 — cerrado** (commit `2cb0927` en `develop`). Incluyó la estructura del proyecto, CLAUDE.md, Supabase local, `config.js`, la dirección de diseño, `css/styles.css` con componentes y la guía de estilos interna.
 
-**Sprint 1 — terminado, pendiente de que el usuario lo pruebe y haga el commit** (rama `feature/sprint1-esquema-bd`).
+**Sprint 1 — cerrado** (commit `cc2637b`, integrado en `develop` con el PR #1, merge `a5adfc4`). Incluyó:
 
-- [x] Migraciones `seguridad_base`, `esquema` y `rls` (ver "Modelo de datos")
-- [x] Permisos por defecto de `public` cerrados, lo que resuelve `auto_expose_new_tables`. RLS solo para administradores
-- [x] Registro de cuentas desactivado en local (`enable_signup: false`)
-- [x] `supabase/seed.sql`: Ónix con 4 peluqueros (uno con horario partido), 7 servicios, 8 clientes, feriado, vacaciones, un bloqueo y unas 30 reservas con fechas relativas a hoy. Incluye el admin local
-- [x] Tests pgTAP: los 41 pasan (17 de seguridad, 24 de restricciones)
-- [x] Comprobado por la API real:
-  - anónimo rechazado en las tablas;
-  - registro de cuentas bloqueado;
-  - el admin inicia sesión y ve los datos.
-- [x] `reservas.asignacion_automatica`: distingue el peluquero que eligió el cliente del asignado con "Cualquiera disponible"
-- [x] Guías de los Sprints 2 a 6 guardadas en `SPRINTS.md`, con los agregados del usuario y adaptadas a las decisiones ya tomadas
+- las migraciones `seguridad_base`, `esquema` y `rls` (ver "Modelo de datos");
+- los permisos por defecto de `public` cerrados (resuelve `auto_expose_new_tables`) y RLS solo para administradores;
+- el registro de cuentas desactivado en local (`enable_signup: false`);
+- `reservas.asignacion_automatica`, que distingue el peluquero elegido por el cliente del asignado con "Cualquiera disponible";
+- `supabase/seed.sql`:
+  - Ónix con 4 peluqueros (uno con horario partido), 7 servicios y 8 clientes;
+  - un feriado, unas vacaciones y un bloqueo;
+  - unas 30 reservas con fechas relativas a hoy;
+  - el admin local;
+- 41 tests pgTAP en verde (17 de seguridad y 24 de restricciones);
+- comprobaciones por la API real: el anónimo queda rechazado en las tablas, el registro de cuentas está bloqueado y el admin inicia sesión y ve los datos;
+- las guías de los Sprints 2 a 6 en `SPRINTS.md`, con los agregados del usuario.
 
-Lo acordado para cada sprint está en sus "Notas acordadas" de `SPRINTS.md`. En el Sprint 2, por ejemplo, la definición de "menos cargado del día" y el test de zona horaria.
+**Sprint 2 — terminado, pendiente de que el usuario lo pruebe y haga el commit** (rama `feature/sprint2-logica-general`). Incluyó:
+
+- las migraciones `disponibilidad` y `reservas_publicas`, con las 6 RPC públicas (ver "API pública");
+- `obtener_catalogo()`, agregada con acuerdo del usuario porque la página del Sprint 3 la necesita y `anon` no lee tablas;
+- 119 tests pgTAP en verde:
+
+  | Archivo | Tests |
+  |---|---|
+  | `01_seguridad` (ampliado) | 26 |
+  | `02_restricciones` | 24 |
+  | `03_zona_horaria` | 3 |
+  | `04_disponibilidad` | 26 |
+  | `05_reservas` | 27 |
+  | `06_cancelacion` | 13 |
+
+- `herramientas/prueba-concurrencia.mjs`, que comprueba por la API local que las reservas simultáneas no superen los peluqueros libres.
+
+Decisiones del Sprint 2:
+- **Grilla:** los inicios se alinean a la grilla desde la medianoche local (:00, :15…), aunque un tramo libre empiece fuera de ella.
+- **Franjas:** las que están pegadas (8–12 y 12–16) se unen. En un horario partido de verdad, el bloque no cruza el corte del mediodía.
+- **Plazo de cancelación:** con 3:00 horas justas todavía se puede cancelar.
+- **Honeypot:** si viene completo, la reserva se rechaza con un error, no con un éxito fingido.
+- **Límite por teléfono:** cuenta las reservas confirmadas y futuras.
