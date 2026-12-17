@@ -35,7 +35,8 @@ La versión de la CLI va fija en todos los comandos (`@3.4.0`). Sin versión, `n
 ### Base de datos
 
 - `npx supabase@3.4.0 db reset`: recrea la base local desde cero, aplica las migraciones de `supabase/migrations/` y carga los datos de prueba de `supabase/seed.sql`. **Borra los datos locales.**
-- `npx supabase@3.4.0 test db`: corre los tests de `supabase/tests/database/`, que verifican la seguridad (RLS y permisos) y las restricciones del esquema.
+- `npx supabase@3.4.0 test db`: corre los tests de `supabase/tests/database/`. Verifican la seguridad (RLS y permisos), las restricciones del esquema, la zona horaria, la disponibilidad, las reservas y la cancelación.
+- `node herramientas/prueba-concurrencia.mjs`: manda reservas simultáneas a la API local y comprueba que no entren más turnos de los que hay (los tests de la base no pueden probar eso). Al final cancela las reservas de prueba que creó. Solo corre contra Supabase local.
 - Studio (http://127.0.0.1:44323) muestra las tablas y los datos.
 - Administrador local creado por el seed, **solo para desarrollo**: `admin@onix.test` / `onix-local`.
 
