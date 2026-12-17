@@ -19,7 +19,7 @@ Los textos originales se escribieron antes de algunas decisiones de los Sprints 
 
 Además, los textos al cliente van con **tú**.
 
-Los Sprints 0 y 1 están cerrados: ver "Estado actual" en `CLAUDE.md`.
+Los Sprints 0, 1 y 2 están cerrados: ver "Estado actual" en `CLAUDE.md`.
 
 ---
 

@@ -225,7 +225,7 @@ La guía detallada de cada sprint está en `SPRINTS.md`.
 - comprobaciones por la API real: el anónimo queda rechazado en las tablas, el registro de cuentas está bloqueado y el admin inicia sesión y ve los datos;
 - las guías de los Sprints 2 a 6 en `SPRINTS.md`, con los agregados del usuario.
 
-**Sprint 2 — terminado, pendiente de que el usuario lo pruebe y haga el commit** (rama `feature/sprint2-logica-general`). Incluyó:
+**Sprint 2 — cerrado** (commit `e184dae`, integrado en `develop` con el PR #2, merge `f1eb1ef`). Incluyó:
 
 - las migraciones `disponibilidad` y `reservas_publicas`, con las 6 RPC públicas (ver "API pública");
 - `obtener_catalogo()`, agregada con acuerdo del usuario porque la página del Sprint 3 la necesita y `anon` no lee tablas;
